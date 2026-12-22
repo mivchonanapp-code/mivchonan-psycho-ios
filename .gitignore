@@ -1,0 +1,6 @@
+*.xcodeproj/
+Support/Info.plist
+build/
+smoke/
+.DS_Store
+ci-logs/

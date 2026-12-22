@@ -1,0 +1,91 @@
+# Codemagic: builds the iOS app on a cloud Mac and uploads it to TestFlight on every push to main.
+# Secrets live only in Codemagic (app settings → Environment variables, group "appstore"), never in this repo:
+#   APP_STORE_CONNECT_ISSUER_ID, APP_STORE_CONNECT_KEY_IDENTIFIER, APP_STORE_CONNECT_PRIVATE_KEY (the .p8 file's text),
+#   CERTIFICATE_PRIVATE_KEY (the same RSA key as the other מבחונן apps, so the same distribution certificate). See apps/psycho/IOS.md.
+workflows:
+  # Listed first so it is the safe choice in "Start new build". Started by hand. Compares App Store Connect with appstore/ (appstore/README.md) and changes
+  # nothing; the report is in the artifacts. Pushes that only touch appstore/ are committed with [skip ci] (tools/ios-push.sh).
+  appstore-check:
+    name: App Store page check (changes nothing)
+    instance_type: mac_mini_m2
+    max_build_duration: 10
+    environment:
+      groups:
+        - appstore
+    scripts:
+      - name: Compare App Store Connect with appstore/
+        script: |
+          openssl version
+          python3 --version
+          python3 appstore/asc.py check appstore --report appstore-report
+    artifacts:
+      - appstore-report/*
+
+  # Started by hand, after reading the check's report. Writes appstore/ to App Store Connect, puts the version page's build in the
+  # TestFlight group and sends it to TestFlight (beta) review once its Test Information is filled. Never submits for App Review.
+  appstore-apply:
+    name: App Store page apply (writes the files + TestFlight review; never submits for App Review)
+    instance_type: mac_mini_m2
+    max_build_duration: 15
+    environment:
+      groups:
+        - appstore
+    scripts:
+      - name: Make App Store Connect match appstore/
+        script: python3 appstore/asc.py apply appstore --submit-beta --report appstore-report
+    artifacts:
+      - appstore-report/*
+
+  ios-testflight:
+    name: מבחונן פסיכומטרי → TestFlight (uploads a NEW build)
+    instance_type: mac_mini_m2
+    max_build_duration: 45
+    environment:
+      groups:
+        - appstore
+      vars:
+        BUNDLE_ID: com.mivchonan.psycho
+        XCODE_PROJECT: Mivchonan.xcodeproj
+        XCODE_SCHEME: Mivchonan
+      xcode: latest
+    triggering:
+      events:
+        - push
+      branch_patterns:
+        - pattern: main
+          include: true
+          source: true
+    scripts:
+      - name: Generate the Xcode project
+        script: |
+          command -v xcodegen >/dev/null || brew install xcodegen
+          xcodegen generate
+      - name: Smoke test in the simulator (screenshots and log in smoke/)
+        script: ./tools/smoke.sh
+        ignore_failure: true
+      - name: Signing (creates the certificate and profile on first run)
+        script: |
+          set -e
+          if [ -z "${APP_STORE_CONNECT_PRIVATE_KEY:-}" ]; then
+            echo "No App Store Connect API key in the 'appstore' group yet (apps/psycho/IOS.md): stopping after the smoke test."
+            exit 1
+          fi
+          keychain initialize
+          app-store-connect fetch-signing-files "$BUNDLE_ID" --type IOS_APP_STORE --create
+          keychain add-certificates
+          xcode-project use-profiles
+      - name: Build number
+        script: agvtool new-version -all "$BUILD_NUMBER"
+      - name: Build the .ipa
+        script: xcode-project build-ipa --project "$XCODE_PROJECT" --scheme "$XCODE_SCHEME"
+    artifacts:
+      - build/ios/ipa/*.ipa
+      - /tmp/xcodebuild_logs/*.log
+      - smoke/*
+    publishing:
+      app_store_connect:
+        api_key: $APP_STORE_CONNECT_PRIVATE_KEY
+        key_id: $APP_STORE_CONNECT_KEY_IDENTIFIER
+        issuer_id: $APP_STORE_CONNECT_ISSUER_ID
+        # Upload only. TestFlight review needs the Test Information that "App Store page apply" writes, so that workflow submits it.
+        submit_to_testflight: false

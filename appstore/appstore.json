@@ -1,0 +1,48 @@
+{
+  "bundle_id": "com.mivchonan.psycho",
+  "apple_id": "6850657988",
+  "locale": "he",
+  "listing": "listing_appstore_he.md",
+  "app_info": {
+    "primary_category": "EDUCATION",
+    "content_rights": "DOES_NOT_USE_THIRD_PARTY_CONTENT",
+    "privacy_policy_url": "https://mivchonanapp-code.github.io/privacy/psycho-ios/",
+    "age_rating": {}
+  },
+  "version": {
+    "version": "0.2.0",
+    "copyright": "2026 Ben Shoham",
+    "release": "MANUAL",
+    "support_url": "https://mivchonanapp-code.github.io/privacy/psycho-ios/",
+    "marketing_url": "",
+    "build": "newest-if-none"
+  },
+  "screenshots": {
+    "APP_IPHONE_61": "screenshots/iphone63",
+    "APP_IPAD_PRO_3GEN_129": "screenshots/ipad13"
+  },
+  "review": {"sign_in_required": false, "contact_from_bundle_id": "com.mivchonan.gifted6"},
+  "pricing": {"base_territory": "ISR", "price": "0", "territories": ["ISR"]},
+  "iap": [
+    {
+      "product_id": "full_unlock",
+      "reference_name": "Full unlock",
+      "type": "NON_CONSUMABLE",
+      "family_sharing": false,
+      "base_territory": "ISR",
+      "prices": [{"price": "69.90"}, {"price": "99.90", "start": "2027-02-01"}],
+      "territories": ["ISR"],
+      "review_screenshot": "screenshots/iap-review.png",
+      "name_field": "as_iap_name",
+      "description_field": "as_iap_desc",
+      "review_note_field": "as_iap_notes"
+    }
+  ],
+  "testflight": {
+    "feedback_email": "mivchonan.app@gmail.com",
+    "privacy_policy_url": "https://mivchonanapp-code.github.io/privacy/psycho-ios/",
+    "marketing_url": "",
+    "groups": [{"name": "Internal", "internal": true}, {"name": "Testers", "public_link_limit": 10}],
+    "build_group": "Testers"
+  }
+}
