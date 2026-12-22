@@ -196,6 +196,15 @@ class Api:
                 return data, included
             resp = self.call('GET', nxt)
 
+    def many_or_none(self, path: str, **params) -> tuple[list, list] | None:
+        """Like many, but None on 404: a new app's price schedule is a stand-in (id = the app's id) whose children 404."""
+        try:
+            return self.many(path, **params)
+        except AscError as err:
+            if err.status == 404:
+                return None
+            raise
+
     def post(self, path: str, body: dict) -> dict:
         return self.call('POST', path, body).get('data') or {}
 
@@ -502,7 +511,8 @@ class Sync:
 
     def build(self, rule: str):
         S = 'Version'
-        ver = self.version['attributes'].get('versionString')
+        # apply renames the version before this runs, so check looks for builds of the version it is meant to become
+        ver = (self.cfg.get('version') or {}).get('version') or self.version['attributes'].get('versionString')
         attached = self.api.one(f'/v1/appStoreVersions/{self.version["id"]}/build')
         newest = self.latest_build(ver)
         have = attached['attributes'].get('version') if attached else None
@@ -745,10 +755,10 @@ class Sync:
         want = self._plan(cfg, f'{S} price')
         sched = self.api.one(k['schedule'].format(id=oid))
         have: list = []
-        if sched:
+        manual = self.api.many_or_none(k['manual'].format(sid=sched['id']), include=k['include']) if sched else None
+        if manual is not None:
             terr = self.api.one(k['base'].format(sid=sched['id']))
-            prices, inc = self.api.many(k['manual'].format(sid=sched['id']), include=k['include'])
-            have = self._have_plan(prices, inc, k['point'], (terr or {}).get('id') or base)
+            have = self._have_plan(*manual, k['point'], (terr or {}).get('id') or base)
         if have == want:
             self.rep.add(S, label, 'ok', self._show_plan(have))
             return
@@ -780,7 +790,8 @@ class Sync:
         if not want:
             return
         avail = self.api.one(f'/v1/apps/{app_id}/appAvailabilityV2')
-        if avail is None:
+        found = self.api.many_or_none(f'/v2/appAvailabilities/{avail["id"]}/territoryAvailabilities', include='territory') if avail else None
+        if found is None:
             if not self.apply:
                 self.rep.add(S, 'countries', 'missing', 'not set', ', '.join(sorted(want)))
                 return
@@ -794,7 +805,7 @@ class Sync:
                 'included': items})
             self.rep.add(S, 'countries', 'created', '', ', '.join(sorted(want)))
             return
-        tas, _ = self.api.many(f'/v2/appAvailabilities/{avail["id"]}/territoryAvailabilities', include='territory')
+        tas, _ = found
         terr_of = {ta['id']: ((ta.get('relationships') or {}).get('territory') or {}).get('data', {}).get('id') for ta in tas}
         have = {terr_of[ta['id']] for ta in tas if (ta.get('attributes') or {}).get('available')}
         if have == want:
@@ -845,9 +856,9 @@ class Sync:
             return
         avail = self.api.one(f'/v2/inAppPurchases/{iid}/inAppPurchaseAvailability')
         have = None
-        if avail:
-            terrs, _ = self.api.many(f'/v1/inAppPurchaseAvailabilities/{avail["id"]}/availableTerritories')
-            have = {x['id'] for x in terrs}
+        found = self.api.many_or_none(f'/v1/inAppPurchaseAvailabilities/{avail["id"]}/availableTerritories') if avail else None
+        if found is not None:
+            have = {x['id'] for x in found[0]}
         if have == want:
             self.rep.add(S, 'countries', 'ok', ', '.join(sorted(have)))
             return
@@ -905,7 +916,7 @@ class Sync:
                 self.rep.add(S, f'group {g["name"]}', 'created' if self.apply else 'missing', '', 'internal' if g.get('internal') else 'external')
             else:
                 self.rep.add(S, f'group {g["name"]}', 'ok', 'internal' if grp['attributes'].get('isInternalGroup') else 'external')
-        ver = (self.version or {}).get('attributes', {}).get('versionString') or (self.cfg.get('version') or {}).get('version')
+        ver = (self.cfg.get('version') or {}).get('version') or (self.version or {}).get('attributes', {}).get('versionString')
         build = self.ship_build or (self.latest_build(ver) if ver else None)
         if build is None:
             self.rep.add(S, 'build', 'missing', '', f'no valid build for {ver} yet')

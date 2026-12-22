@@ -60,14 +60,17 @@ for kind in iPhone iPad; do
   xcrun simctl boot "$UDID" 2>/dev/null
   xcrun simctl bootstatus "$UDID" -b > /dev/null
   xcrun simctl install "$UDID" "$APP" || { echo "install failed on $kind"; continue; }
+  # smoke.js shows each screen for 14 s and logs "smoke loaded <screen>". Each shot waits for that line, then 2 s more. The lines come
+  # from a `log stream` started before launch: polling `log show` took tens of seconds per call on a cold iPhone simulator (psycho,
+  # build 1: iPhone shots 3 screens late, 3–6 all the privacy page).
+  xcrun simctl spawn "$UDID" log stream --style compact --predicate 'subsystem == "com.mivchonan.psycho"' > "smoke/$kind-stream.txt" 2>&1 &
+  STREAM=$!
+  sleep 3
   xcrun simctl launch "$UDID" com.mivchonan.psycho -smoke
-  # smoke.js shows each screen for 14 s and logs "smoke loaded <screen>". Each shot waits for that line, then 2 s more. `log show` takes a
-  # few seconds per call, so a fixed timer drifts (grade 6, build 1: a whole screen late).
   for shot in "1-first:first screen" "2-home:home" "3-practice:practice" "4-simulation:simulation" "5-full:full version" "6-privacy:privacy"; do
     name="${shot%%:*}"; screen="${shot#*:}"
     for i in $(seq 1 40); do   # a cold simulator takes ~10 s to show the first page
-      xcrun simctl spawn "$UDID" log show --last 1m --predicate 'subsystem == "com.mivchonan.psycho"' 2>/dev/null \
-        | grep -q "smoke loaded $screen" && break
+      grep -q "smoke loaded $screen" "smoke/$kind-stream.txt" && break
       sleep 1
     done
     sleep 2
@@ -75,6 +78,7 @@ for kind in iPhone iPad; do
       && rm -f "smoke/$kind-$name.err" || { echo "screenshot $name failed: $(head -c 300 "smoke/$kind-$name.err")"; }
   done
   sleep 2
+  kill "$STREAM" 2>/dev/null
   xcrun simctl spawn "$UDID" log show --last 4m --style compact \
     --predicate 'subsystem == "com.mivchonan.psycho"' > "smoke/$kind-log.txt" 2>&1
   xcrun simctl shutdown "$UDID"
