@@ -1,11 +1,11 @@
 import Foundation
 import StoreKit
 
-/// The one-time "full_unlock" purchase through the App Store (StoreKit 2). Same contract as the Android AppPlugin.java: the page
+/// The one-time "psycho_full_unlock" purchase through the App Store (StoreKit 2). Same contract as the Android AppPlugin.java: the page
 /// reads Billing.state() and hears about changes through onBillingState (bridge.js); the App Store is the source of truth.
 @MainActor
 final class StoreBridge {
-    static let productID = "full_unlock"   // same product ID as on Google Play (web/access.js asks for nothing else)
+    static let productID = "psycho_full_unlock"   // Play keeps "full_unlock", but App Store IDs are account-wide and grade 2 has it (web/access.js names no ID)
     var onChange: ((String) -> Void)?
 
     private var product: Product?

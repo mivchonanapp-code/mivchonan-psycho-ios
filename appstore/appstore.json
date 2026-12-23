@@ -15,7 +15,7 @@
     "release": "MANUAL",
     "support_url": "https://mivchonanapp-code.github.io/privacy/psycho-ios/",
     "marketing_url": "",
-    "build": "newest-if-none"
+    "build": "2"
   },
   "screenshots": {
     "APP_IPHONE_61": "screenshots/iphone63",
@@ -25,7 +25,7 @@
   "pricing": {"base_territory": "ISR", "price": "0", "territories": ["ISR"]},
   "iap": [
     {
-      "product_id": "full_unlock",
+      "product_id": "psycho_full_unlock",
       "reference_name": "Full unlock",
       "type": "NON_CONSUMABLE",
       "family_sharing": false,

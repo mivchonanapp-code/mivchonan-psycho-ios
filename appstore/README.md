@@ -10,7 +10,9 @@ Standard library + `openssl`, no other dependencies.
 | `asc.py bundle-id <store-dir>` | Registers the bundle ID (needed before the app record can be created by hand). |
 | `asc.py stage <store-dir> --to <dir>` | Copies this script, `appstore.json`, the listing and the screenshots into the CI repo (used by `tools/ios-push.sh`). |
 
-`--report <dir>` writes `report.md` and `state.json` (what Apple returned, with the review contact details hidden).
+`--report <dir>` writes `report.md` and `state.json` (what Apple returned before this run changed anything, with the review
+contact details hidden). In an apply report a `fixed` row shows what was there and what it was set to. The store's age rating
+is recomputed by Apple, so after apply changes an answer, the next check shows the new rating.
 
 ## What it covers
 App Information (name, subtitle, privacy URL, category, content rights, age rating), the version page (version number, copyright,
@@ -19,7 +21,11 @@ manual release, description, keywords, promotional text, URLs, build), screensho
 price and countries, each in-app purchase (create, name, description, Family Sharing, price, countries, review note and screenshot),
 TestFlight (Test Information, review notes, groups, adding the build, What to Test, beta review, public link).
 TestFlight works on the build the version page ships (`version.build`: `newest-if-none`, `newest` or a build number), so
-what testers install is what goes to App Review; a newer upload is only reported ("newest valid build").
+what testers install is what goes to App Review; a newer upload is only reported ("newest valid build"). While a pinned build
+number isn't processed yet, TestFlight sends nothing rather than an older build. Apple refuses a TestFlight review-details
+change without the contact email and phone, so those ride along in every such change.
+In-app purchase product IDs are unique across the whole developer account (a deleted one too): each app needs its own, even
+when its Google Play product is called `full_unlock`.
 
 ## What stays manual (Apple has no API for it)
 - **Creating the app record** (+ New App). Apple's API refuses to create apps.

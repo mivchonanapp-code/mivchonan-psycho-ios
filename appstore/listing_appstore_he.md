@@ -98,13 +98,13 @@ Written 21.12.2026 from the Play listing (`listing_he.md`), with these changes:
 
 ---
 
-## In-app purchase `full_unlock`
+## In-app purchase `psycho_full_unlock`
 
 | Field | Value |
 |---|---|
 | Type | **Non-Consumable** |
 | Reference name | `Full unlock` |
-| Product ID | `full_unlock` (same as Google Play; the app asks for exactly this ID) |
+| Product ID | `psycho_full_unlock` (the app asks for exactly this ID; Google Play keeps `full_unlock`, but App Store product IDs are unique across the whole developer account and grade 2 already uses `full_unlock`) |
 | Price | **₪69.90** launch price, **₪99.90 from 1.2.2027**, as on Google Play. `appstore.json` holds both; `asc.py apply` sets the change as a scheduled price. |
 | Family Sharing | **Off** until Ben decides (turning it on later is possible; turning it off never is) |
 | Review screenshot | `screenshots/iap-review.png` (1206×2622, the full-version screen with the price) |
@@ -142,7 +142,7 @@ HOW TO TRY THE APP
 2. Bottom tabs: "בית" (home with today's plan), "תרגול" (practice by question type), "מבחנים" (tests: simulation 1 and sprint 1 are free), "התקדמות" (progress), "עוד" (more: full version, formula sheet, settings, privacy).
 
 HOW TO REACH THE PURCHASE
-Tab "עוד" → "הגרסה המלאה" → "לרכישה" buys the Non-Consumable "full_unlock". "שחזור רכישה" on the same screen restores it.
+Tab "עוד" → "הגרסה המלאה" → "לרכישה" buys the Non-Consumable "psycho_full_unlock". "שחזור רכישה" on the same screen restores it.
 Free version: level 1 of every question type, simulation 1, one sprint per domain, the first 60 words of each vocabulary list and 3 writing prompts. The purchase opens the rest.
 
 Contact: mivchonan.app@gmail.com

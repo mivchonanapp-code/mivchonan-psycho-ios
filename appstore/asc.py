@@ -357,12 +357,13 @@ class Sync:
         self.app: dict = {}
         self.version: dict | None = None
         self.ship_build: dict | None = None   # the build the version page ships; TestFlight tests the same one
+        self.ship_missing = ''                # why the version page has no build to ship; then TestFlight sends none either
         self.loc = store.cfg['locale']
 
     # -- helpers --
     def attrs(self, section: str, obj: dict | None, wanted: dict, path: str | None, kind: str, create=None,
-              strict: bool = False) -> dict | None:
-        """Compares obj's attributes with `wanted`; in apply mode PATCHes the differences, or creates obj with create(attrs)."""
+              strict: bool = False, also: dict | None = None) -> dict | None:
+        """Compares obj's attributes with `wanted`; in apply mode PATCHes the differences (plus `also`, unreported), or creates obj."""
         wanted = {k: v for k, v in wanted.items() if v is not None}
         if obj is None:
             if not self.apply or create is None:
@@ -371,12 +372,12 @@ class Sync:
             obj = create({k: (None if v == '' else v) for k, v in wanted.items()})
             self.rep.add(section, '(record)', 'created', '', ', '.join(wanted))
             return obj
-        have = obj.get('attributes') or {}
+        have = dict(obj.get('attributes') or {})   # a copy, so fixed rows show what was there before
         diff = {k: v for k, v in wanted.items() if not same(have.get(k), v, strict)}
         if diff and self.apply:
             self.api.patch(path or f'/v1/{kind}/{obj["id"]}',
-                           body(kind, {k: (None if v == '' else v) for k, v in diff.items()}, oid=obj['id']))
-            obj.setdefault('attributes', {}).update(diff)   # later sections read this object (e.g. the renamed version)
+                           body(kind, {**{k: (None if v == '' else v) for k, v in diff.items()}, **(also or {})}, oid=obj['id']))
+            obj.setdefault('attributes', {}).update({**diff, **(also or {})})   # later sections read this object (e.g. the renamed version)
         for k, v in wanted.items():
             status = ('fixed' if self.apply else 'differs') if k in diff else 'ok'
             self.rep.add(section, k, status, show(k, have.get(k)), show(k, v) if k in diff else '')
@@ -434,8 +435,6 @@ class Sync:
         editable = [i for i in infos if (i['attributes'].get('state') or i['attributes'].get('appStoreState')) not in LIVE_INFO]
         info = (editable or infos)[-1]
         self.rep.state['appInfo'] = redact(info)
-        if info['attributes'].get('appStoreAgeRating'):
-            self.rep.add(S, 'age rating shown on the store', 'info', info['attributes']['appStoreAgeRating'])
         if info_cfg.get('primary_category'):
             cat = self.api.one(f'/v1/appInfos/{info["id"]}/primaryCategory')
             have = cat['id'] if cat else None
@@ -454,15 +453,18 @@ class Sync:
                    create=lambda a: self.api.post('/v1/appInfoLocalizations',
                                                   body('appInfoLocalizations', {'locale': self.loc, **a},
                                                        {'appInfo': rel('appInfos', info['id'])})))
-        if 'age_rating' in info_cfg:
-            self.age_rating(info, info_cfg['age_rating'])
+        changed = 'age_rating' in info_cfg and self.age_rating(info, info_cfg['age_rating'])
+        if info['attributes'].get('appStoreAgeRating'):
+            self.rep.add('Age Rating', 'shown on the store', 'info', info['attributes']['appStoreAgeRating'],
+                         'read before this run changed the answers; the next check shows the new rating' if changed else '')
 
-    def age_rating(self, info: dict, answers: dict):
+    def age_rating(self, info: dict, answers: dict) -> bool:
+        """True when this run changed any answer."""
         S = 'Age Rating'
         decl = self.api.one(f'/v1/appInfos/{info["id"]}/ageRatingDeclaration')
         if decl is None:
             self.rep.add(S, '(questionnaire)', 'missing')
-            return
+            return False
         self.rep.state['ageRatingDeclaration'] = redact(decl)
         have = decl.get('attributes') or {}
         wanted = {k: answers.get(k, 'NONE') for k in RATING_LEVELS}
@@ -475,7 +477,9 @@ class Sync:
         present = {k: v for k, v in wanted.items() if k in have}
         for k in sorted(set(wanted) - set(have)):
             self.rep.add(S, k, 'info', 'not in Apple\'s response', show(k, wanted[k]))
+        changed = self.apply and any(not same(have.get(k), v, True) for k, v in present.items())
         self.attrs(S, decl, present, None, 'ageRatingDeclarations', strict=True)
+        return changed
 
     def version_page(self):
         vcfg = self.cfg.get('version') or {}
@@ -528,7 +532,8 @@ class Sync:
         if newest:
             self.rep.add(S, 'newest valid build', 'info', newest['attributes']['version'])
         if want is None or target is None:
-            self.rep.add(S, 'build', 'missing', show('', have), f'no valid build for {ver} yet')
+            self.ship_missing = f'build {want} of {ver} is not valid yet' if want else f'no valid build for {ver} yet'
+            self.rep.add(S, 'build', 'missing', show('', have), self.ship_missing)
             return
         self.ship_build = target
         if have == want:
@@ -624,19 +629,21 @@ class Sync:
                 return {k: attrs[k] for k in CONTACT}
         raise ConfigError(f'review.contact_from_bundle_id: {src} has no complete review contact')
 
-    def _contact_rows(self, section: str, obj: dict | None, path: str, kind: str):
-        have = (obj or {}).get('attributes') or {}
+    def _contact_rows(self, section: str, obj: dict | None, path: str, kind: str, before: dict | None = None, src: dict | None = None):
+        """`before`: the attributes as read; `src`: the contact, if the caller already fetched it (and maybe sent it with attrs)."""
+        have = before if before is not None else (obj or {}).get('attributes') or {}
         if all(have.get(k) for k in CONTACT):
             self.rep.add(section, 'contact details', 'ok', 'set')
             return
         if not self.apply:
             self.rep.add(section, 'contact details', 'missing', 'empty', 'copied from review.contact_from_bundle_id on apply')
             return
-        src = self.contact_source()
+        src = self.contact_source() if src is None else src
         if not src:
             self.rep.add(section, 'contact details', 'missing', 'empty', 'fill in by hand, or set review.contact_from_bundle_id')
             return
-        self.api.patch(path, body(kind, src, oid=obj['id']))
+        if not all(((obj or {}).get('attributes') or {}).get(k) for k in CONTACT):   # not sent yet with the other attributes
+            self.api.patch(path, body(kind, src, oid=obj['id']))
         self.rep.add(section, 'contact details', 'fixed', 'empty', 'set')
 
     def review(self):
@@ -899,9 +906,13 @@ class Sync:
                                                   body('betaAppLocalizations', {'locale': self.loc, **a}, {'app': rel('apps', app_id)})))
         detail = self.api.one(f'/v1/apps/{app_id}/betaAppReviewDetail')
         if detail is not None:
+            # Apple (12.2026) refuses a betaAppReviewDetails PATCH without contactEmail and contactPhone, so every PATCH carries the contact.
+            before = dict(detail.get('attributes') or {})
+            filled = all(before.get(k) for k in CONTACT)
+            contact = {k: before[k] for k in CONTACT} if filled else (self.contact_source() if self.apply else {})
             self.attrs(f'{S} review', detail, {'notes': self.s.text.get('as_review_notes'), 'demoAccountRequired': False},
-                       None, 'betaAppReviewDetails')
-            self._contact_rows(f'{S} review', detail, f'/v1/betaAppReviewDetails/{detail["id"]}', 'betaAppReviewDetails')
+                       None, 'betaAppReviewDetails', also=contact)
+            self._contact_rows(f'{S} review', detail, f'/v1/betaAppReviewDetails/{detail["id"]}', 'betaAppReviewDetails', before, contact)
         groups, _ = self.api.many(f'/v1/apps/{app_id}/betaGroups')
         by_name = {g['attributes']['name']: g for g in groups}
         self.rep.state['betaGroups'] = [redact(g['attributes']) for g in groups]
@@ -917,9 +928,9 @@ class Sync:
             else:
                 self.rep.add(S, f'group {g["name"]}', 'ok', 'internal' if grp['attributes'].get('isInternalGroup') else 'external')
         ver = (self.cfg.get('version') or {}).get('version') or (self.version or {}).get('attributes', {}).get('versionString')
-        build = self.ship_build or (self.latest_build(ver) if ver else None)
+        build = self.ship_build or (None if self.ship_missing else self.latest_build(ver) if ver else None)
         if build is None:
-            self.rep.add(S, 'build', 'missing', '', f'no valid build for {ver} yet')
+            self.rep.add(S, 'build', 'missing', '', self.ship_missing or f'no valid build for {ver} yet')
             return
         num = build['attributes']['version']
         bl, _ = self.api.many(f'/v1/builds/{build["id"]}/betaBuildLocalizations')
